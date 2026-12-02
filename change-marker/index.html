@@ -166,8 +166,10 @@ dialog ol, dialog ul { margin: 4px 0; padding-left: 20px; }
 dialog li { margin: 3px 0; }
 kbd { background: var(--chip); border: 1px solid var(--border-2); border-radius: 4px; padding: 0 5px; font-size: 11.5px; font-family: inherit; }
 .foot { margin: 10px 2px 4px; }
-/* A copy with no village pictures: the help leaves out what only village pictures do. */
+/* A copy with no village pictures: the help leaves out what only village pictures do, and step 1 shows Your own
+   pictures alone, across the whole row. */
 .novil { display: none; } body.nopack .vil { display: none; } body.nopack .novil { display: inline; }
+body.nopack #stepPics .seg { grid-template-columns: 1fr; }
 /* A narrow window (half a laptop screen, a tablet, a phone): the pictures come first, the steps below them. */
 @media (max-width: 900px) {
   body { overflow: auto; }
@@ -230,7 +232,6 @@ kbd { background: var(--chip); border: 1px solid var(--border-2); border-radius:
       <div class="field"><span>After</span><div class="datepick"><button class="small" data-step="A,-1" aria-label="Earlier after picture">&#9664;</button><select id="packAfter" aria-label="After date"></select><button class="small" data-step="A,1" aria-label="Later after picture">&#9654;</button></div></div>
       <p class="hint">To date a change, select its mark. Step the After picture back month by month until the change is gone, then forward one: stop on the first picture that shows it and press <b>First seen on this After picture</b>. The tool writes that picture's date and the one before it. A change already on 28 February 2026 happened before the war: say so in Notes.</p>
     </div>
-    <div id="packMissing" class="note" hidden>This copy has no village pictures. Use your own pictures, or open the copy from the workshop folder.</div>
     <div id="ownBox" hidden>
       <div class="drop" id="dropB" tabindex="0" role="button"><b>Before</b> picture<br><span class="hint">Click or drop a screenshot or download. A KMZ, or a picture with its world file, also places it on the map.</span></div>
       <div class="filename" id="nameB"></div>
@@ -1029,6 +1030,10 @@ const KIND_SETS = {
 };
 // A kind someone adds, or a kind from an old file that no set knows, goes to the sheet's Other changes tab with X IDs.
 const EXTRA_KIND = { prefix: 'X', tab: 'Other changes', tool: 'polygon' };
+// The group sheet's tabs are named in Arabic (2 December 2026); a status line names a tab by its Arabic name, with
+// the English name the kinds use in brackets.
+const SHEET_TAB_AR = { 'Detonations': '\u0627\u0644\u062a\u0641\u062c\u064a\u0631\u0627\u062a', 'Bulldozing': '\u0627\u0644\u062a\u062c\u0631\u064a\u0641', 'Fires': '\u0627\u0644\u062d\u0631\u0627\u0626\u0642', 'White phosphorus': '\u0627\u0644\u0641\u0648\u0633\u0641\u0648\u0631 \u0627\u0644\u0623\u0628\u064a\u0636', 'Other changes': '\u062a\u063a\u064a\u064a\u0631\u0627\u062a \u0623\u062e\u0631\u0649' };
+function tabShow(t) { return SHEET_TAB_AR[t] ? `${SHEET_TAB_AR[t]} (${t})` : t; }
 const AUTO_CLASSES = {
   auto_plants: { label: 'Plants lost (found by the tool)', color: '#e040fb', style: 'hatch' },
   auto_burn: { label: 'Burned ground (found by the tool)', color: '#ff6d00', style: 'hatch' },
@@ -1403,7 +1408,7 @@ for (const k of ['B', 'A']) {
   }
   $('date' + k).addEventListener('change', () => {
     const field = $('date' + k), v = cleanDate(field.value);
-    if (field.value && !v) { field.classList.add('need'); setStatus('Write a day that exists, as YYYY-MM-DD, for example 2026-10-23.', 'err'); return; }
+    if (field.value && !v) { field.classList.add('need'); setStatus('Write a day that exists, as YYYY-MM-DD' + (PACKED ? ', for example 2026-10-23.' : '.'), 'err'); return; }
     if (v && v > localDay(Date.now())) { field.classList.add('need'); setStatus(`${v} is after today: write the date the picture shows.`, 'err'); return; }
     field.classList.toggle('need', !v);
     if (!S[k] || S[k].date === v) return;
@@ -1423,6 +1428,8 @@ $('ownLayer').addEventListener('change', () => { updateFindUI(); render(); });
 
 /* ---------- village pictures (packs) ---------- */
 const CAT = window.CM_CATALOG || null;
+// Village pictures to offer: a catalog that lists at least one village. Without them the copy is the tool alone.
+const PACKED = !!(CAT && CAT.villages && CAT.villages.length);
 const PACKS = {};
 window.CM_LOAD_PACK = function (pack) { if (pack && pack.key) { pack.images = pack.images || {}; pack.loadedLayers = {}; PACKS[pack.key] = pack; } };
 window.CM_LOAD_IMAGES = function (key, layer, imgs) { const p = PACKS[key]; if (!p) return; for (const d in imgs) p.images[d + '|' + layer] = imgs[d]; p.loadedLayers[layer] = true; };
@@ -1449,7 +1456,12 @@ function loadPackScript(key) {
   });
 }
 function initPackUI() {
-  if (!CAT || !CAT.villages || !CAT.villages.length) { $('packBox').hidden = true; $('packMissing').hidden = false; document.body.classList.add('nopack'); $('srcPack').disabled = true; setSource('own'); return; }
+  // No village pictures: open on Your own pictures, with no village choice and no date from the village pictures.
+  if (!PACKED) {
+    $('packBox').hidden = true; document.body.classList.add('nopack'); $('srcPack').disabled = true; $('srcPack').hidden = true;
+    $('selSeen0').placeholder = $('selSeen1').placeholder = 'YYYY-MM-DD';
+    setSource('own'); return;
+  }
   $('packVillage').innerHTML = '<option value="">Pick a village</option>' + CAT.villages.map(v => `<option value="${esc(v.key)}">${esc(v.title)}${v.title_ar ? '  ' + esc(v.title_ar) : ''}</option>`).join('');
   $('packLayer').innerHTML = Object.entries(LAYERS).map(([k, l]) => `<option value="${k}">${esc(l.label)}</option>`).join('');
   $('layerHint').textContent = LAYERS[S.packLayer].hint;
@@ -1516,7 +1528,7 @@ for (const b of document.querySelectorAll('[data-step]')) b.addEventListener('cl
 function setSource(src) {
   S.source = src;
   $('srcPack').classList.toggle('active', src === 'pack'); $('srcOwn').classList.toggle('active', src === 'own');
-  $('packBox').hidden = src !== 'pack' || !CAT; $('ownBox').hidden = src !== 'own';
+  $('packBox').hidden = src !== 'pack' || !PACKED; $('ownBox').hidden = src !== 'own';
   $('alignPack').hidden = src !== 'pack'; $('alignOwn').hidden = src === 'pack'; $('geoOwn').hidden = src === 'pack';
   updateGeoState(); updateFindUI(); applyMode();
 }
@@ -1919,7 +1931,7 @@ function panelLabels() {
   else if (mode === 'checker') { tag.textContent = 'CHECK'; $('labA').textContent = 'squares of each picture: roads and edges must run straight across'; }
   else { tag.textContent = 'AFTER'; $('labA').textContent = aText + (mode === 'native' && S.A ? (S.M ? ', as taken' : ', not lined up yet') : (S.A ? ', ' + lay : '')); }
   $('emptyB').hidden = !!S.B; $('emptyA').hidden = !!S.A;
-  if (!S.B && !S.A) { $('emptyB').textContent = CAT ? 'Pick a village under Pictures (step 1), or click or drop your own before picture here.' : 'Click or drop your before picture here.'; $('emptyA').textContent = 'Click or drop your after picture here.'; }
+  if (!S.B && !S.A) { $('emptyB').textContent = PACKED ? 'Pick a village under Pictures (step 1), or click or drop your own before picture here.' : 'Click or drop your before picture here.'; $('emptyA').textContent = 'Click or drop your after picture here.'; }
 }
 function render() {
   ensureSync();
@@ -2288,10 +2300,10 @@ $('selClass').addEventListener('change', () => {
   if (sh.source === 'auto' && !isAuto(v)) sh.kept = true;
   if (isToolLabel(sh, was) && (now.prefix || 'X') !== old.charAt(0)) {
     sh.label = newLabel(v); sh.autoLabel = true; toast(`${old} is now ${sh.label}: its ID follows its kind (${now.label}).`);
-    const move = now.tab && now.tab !== was.tab ? `, move the row to the ${now.tab} tab cell by cell, under the same titles (its columns differ), delete the old row` : '';
+    const move = now.tab && now.tab !== was.tab ? `, move the row to the ${tabShow(now.tab)} tab cell by cell, under the same titles (its columns differ), delete the old row` : '';
     setStatus(`${old} is now ${sh.label} (${now.label}). If it is in your sheet already, type ${sh.label} as its ID${move}, then press Copy for the sheet again and paste it in the Shape cell.`, 'ok');
   } else {   // the ID stays (a typed ID, or a kind with the same letter): the Shape cell names the kind, and the tab may change
-    const move = now.tab && now.tab !== was.tab ? ` move its row to the ${now.tab} tab cell by cell, under the same titles (its columns differ), delete the old row, then` : '';
+    const move = now.tab && now.tab !== was.tab ? ` move its row to the ${tabShow(now.tab)} tab cell by cell, under the same titles (its columns differ), delete the old row, then` : '';
     setStatus(`${sh.label} is now ${now.label}. If it is in your sheet already,${move} press Copy for the sheet again and paste it in the Shape cell.`, 'ok');
   }
   kindNote = { uid: sh.uid, label: sh.label, cls: sh.cls };
@@ -2330,7 +2342,7 @@ $('selSeenUse').addEventListener('click', () => {
 $('selKeep').addEventListener('click', () => {
   const sh = selShape(); if (!sh) return;
   // A draft keeps no tool kind: it is filed as Other change (its ID and sheet tab follow), unless the set has none.
-  if (isAuto(sh.cls) && S.classes.some(c => c.id === 'other')) { $('selClass').value = 'other'; $('selClass').dispatchEvent(new Event('change')); setStatus(`Kept as ${sh.label}, Other change (tab Other changes). Pick another kind above if one fits.`, 'ok'); return; }
+  if (isAuto(sh.cls) && S.classes.some(c => c.id === 'other')) { $('selClass').value = 'other'; $('selClass').dispatchEvent(new Event('change')); setStatus(`Kept as ${sh.label}, Other change, for the ${tabShow('Other changes')} tab. Pick another kind above if one fits.`, 'ok'); return; }
   pushUndo(); sh.kept = true; changed(); setStatus(`${sh.label} kept. Give it a kind if one fits.`, 'ok');
 });
 $('selZoom').addEventListener('click', () => { const sh = selShape(); if (sh) zoomTo(sh); });
@@ -3162,8 +3174,9 @@ $('btnTheme').addEventListener('click', () => {
 
 window.CM = { S, G, C, choosePack, setMode, setTool, addShape, projectJSON, exportGeoJSONText: () => JSON.stringify({ type: 'FeatureCollection', features: mapShapes().map(sh => ({ type: 'Feature', properties: propsOf(sh), geometry: geomOf(sh) })) }),
   kmlText: () => kmlDoc(mapShapes(), [overlayFor('B'), overlayFor('A')].filter(Boolean)), sheetFeature, bpxToLL, llToBpx, hasGeo, render, restoreProject, mergeProject, frameId, ensureSync, measureText };
-initPackUI(); setSource(CAT ? 'pack' : 'own'); updateCpInfo(); updateGeoState(); updateFindUI(); setTool('select'); applyMode(); render(); checkAutosave();
-if (CAT && $('keepNote').hidden) setStatus('Pick a village under Pictures (step 1) to open its pictures, or switch to Your own pictures.');   // else the status says marks are not kept
+initPackUI(); setSource(PACKED ? 'pack' : 'own'); updateCpInfo(); updateGeoState(); updateFindUI(); setTool('select'); applyMode(); render(); checkAutosave();
+if ($('keepNote').hidden) setStatus(PACKED ? 'Pick a village under Pictures (step 1) to open its pictures, or switch to Your own pictures.'   // else the status says marks are not kept
+  : 'Drop your own before and after pictures under Pictures (step 1).');
 })();
 </script>
 </body>

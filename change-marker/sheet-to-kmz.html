@@ -74,17 +74,17 @@ details summary { cursor: pointer; color: var(--ink-2); }
 <body>
 <main>
   <h1>Sheet to KMZ</h1>
-  <p class="lede">Turns your group's sheet into a map file for Google Earth (KMZ) and a GeoJSON file.
-    It runs on your computer only: nothing is uploaded anywhere.</p>
+  <p class="lede">Turns a group's sheet into a map file for Google Earth (KMZ) and a GeoJSON file.
+    It runs in the browser only: nothing is uploaded anywhere.</p>
 
   <ol class="steps">
-    <li>In Google Sheets, open your group's sheet and choose <b>File, Download, Microsoft Excel (.xlsx)</b>.</li>
+    <li>In Google Sheets, open the group's sheet and choose <b>File, Download, Microsoft Excel (.xlsx)</b>.</li>
     <li>Drop the downloaded file in the box below (or click the box and choose it).</li>
-    <li>Check the list of rows, then press <b>Save KMZ</b> and open the file in Google Earth.</li>
+    <li>Check the list of rows, then press <b>Save KMZ (Google Earth)</b> and open the file in Google Earth.</li>
   </ol>
 
   <label class="drop" id="drop">
-    <strong>Drop your .xlsx file here</strong>
+    <strong>Drop the .xlsx file here</strong>
     <span class="small">or click to choose it. A .csv file of one tab works too.</span>
     <input type="file" id="file" accept=".xlsx,.csv,.tsv,.txt" multiple>
   </label>
@@ -104,13 +104,27 @@ details summary { cursor: pointer; color: var(--ink-2); }
         <button id="saveGeojson">Save GeoJSON</button>
         <button id="saveKml">Save KML</button>
       </div>
-      <p class="small">On Google Earth's time slider, a row with a Date shows on that day. A row with only Seen between appears from the first picture that shows the change (its second date) and stays.</p>
+      <p class="small">On Google Earth's time slider, a row with a date in <span lang="ar" dir="rtl">التاريخ (بيروت)</span> (Date, Beirut time) shows on that day. A row with only <span lang="ar" dir="rtl">رُصد بين</span> (Seen between) appears from the first picture that shows the change (its second date) and stays.</p>
     </div>
     <div id="problems"></div>
     <h2>Preview</h2>
     <div class="card" id="preview"></div>
     <details class="card"><summary>Every row on the map</summary><div id="rowlist"></div></details>
   </section>
+
+  <h2>Which tabs are read</h2>
+  <div class="card small">
+    <p>The group sheet is in Arabic. Its five event tabs are read, each drawn in its own colour:
+      <span lang="ar" dir="rtl">التفجيرات</span> (Detonations), <span lang="ar" dir="rtl">التجريف</span> (Bulldozing), <span lang="ar" dir="rtl">الحرائق</span> (Fires),
+      <span lang="ar" dir="rtl">الفوسفور الأبيض</span> (White phosphorus) and <span lang="ar" dir="rtl">تغييرات أخرى</span> (Other changes).
+      The tabs <span lang="ar" dir="rtl">طريقة التعبئة</span> (Start here), <span lang="ar" dir="rtl">الخلاصة</span> (Cases) and <span lang="ar" dir="rtl">الخط الزمني</span> (Timeline) are left out.
+      A sheet with the same tabs in English is read the same way.</p>
+    <p>In each tab the columns are found by their titles: <span lang="ar" dir="rtl">الرمز</span> (ID), <span lang="ar" dir="rtl">القرية</span> (Village),
+      <span lang="ar" dir="rtl">التاريخ (بيروت)</span> (Date, Beirut time), <span lang="ar" dir="rtl">رُصد بين</span> (Seen between), <span lang="ar" dir="rtl">ما شوهد</span> (what was seen) and
+      <span lang="ar" dir="rtl">الشكل (GeoJSON)</span> (Shape, GeoJSON). Diacritics and stretched letters in a title do not matter.
+      A Seen between cell holds two dates joined by <span lang="ar" dir="rtl">إلى</span>, <i>to</i> or <i>and</i>, such as
+      <span dir="ltr">2026-07-28 <span lang="ar" dir="rtl">إلى</span> 2026-08-02</span>.</p>
+  </div>
 
   <h2>How the Shape column is read</h2>
   <div class="card small">
@@ -122,8 +136,9 @@ details summary { cursor: pointer; color: var(--ink-2); }
       <li>a shape copied from Google Earth Pro (KML text with <code>&lt;coordinates&gt;</code>);</li>
       <li>a point as <code>33.3157, 35.5127</code> (latitude, longitude, as Google Maps copies it).</li>
     </ul>
-    <p>If the Shape cell is empty but the row has Latitude and Longitude columns, the row becomes a point.
-      Rows whose ID starts with "Example" are left out unless you untick the box above.</p>
+    <p>If the <span lang="ar" dir="rtl">الشكل (GeoJSON)</span> (Shape, GeoJSON) cell is empty but the row has latitude and longitude
+      columns (<span lang="ar" dir="rtl">خط العرض</span> and <span lang="ar" dir="rtl">خط الطول</span>, or Latitude and Longitude), the row becomes a point.
+      Example rows (ID <span lang="ar" dir="rtl">مثال</span>, or an ID starting with "Example") are left out while the box above is ticked.</p>
   </div>
   <p class="small">Prepared by Green Southerners for the USJ workshop, November 2026.</p>
 </main>
@@ -132,19 +147,34 @@ details summary { cursor: pointer; color: var(--ink-2); }
 "use strict";
 
 /* ---------- styles per tab ---------- */
+/* Arabic is matched after normalising (arNorm below): no diacritics or tatweel, one alef, ى and ی as ي, ک as ك.
+   So the Arabic patterns are written in that form ("تغييرات اخري" for تغييرات أخرى). \b does not work on Arabic
+   letters in JavaScript, so the Arabic alternatives never use it. */
 const KINDS = [
-  { key: "det", test: /deton|demol/i, label: "Detonations", kml: "ff2b1dc8", fill: "662b1dc8", css: "--det" },
-  { key: "bul", test: /bulldoz|razed|clear/i, label: "Bulldozing", kml: "ff006b9a", fill: "66006b9a", css: "--bul" },
-  { key: "brn", test: /fire|burn/i, label: "Fires", kml: "ff0b56d9", fill: "660b56d9", css: "--brn" },
-  { key: "wpb", test: /phosph|\bwp\b/i, label: "White phosphorus", kml: "ff622ac4", fill: "66622ac4", css: "--wpb" },
-  { key: "chg", test: /other change|\btree|\bplant/i, label: "Other changes", kml: "ffd16f1f", fill: "66d16f1f", css: "--chg" },
-  { key: "lnd", test: /land|river|forest|castle|change/i, label: "Land and river", kml: "ff578b2e", fill: "66578b2e", css: "--lnd" },
+  { key: "det", test: /deton|demol|تفجير|هدم/i, label: "Detonations", kml: "ff2b1dc8", fill: "662b1dc8", css: "--det" },
+  { key: "bul", test: /bulldoz|razed|clear|تجريف|جرف/i, label: "Bulldozing", kml: "ff006b9a", fill: "66006b9a", css: "--bul" },
+  { key: "brn", test: /fire|burn|حرائق|حريق|حرق/i, label: "Fires", kml: "ff0b56d9", fill: "660b56d9", css: "--brn" },
+  { key: "wpb", test: /phosph|\bwp\b|فوسفور|فسفور/i, label: "White phosphorus", kml: "ff622ac4", fill: "66622ac4", css: "--wpb" },
+  { key: "chg", test: /other change|\btree|\bplant|تغييرات اخر|تغيير اخر|اشجار|نبات/i, label: "Other changes", kml: "ffd16f1f", fill: "66d16f1f", css: "--chg" },
+  { key: "lnd", test: /land|river|forest|castle|change|ارض|نهر|الليطاني|غاب|قلع|تغيير/i, label: "Land and river", kml: "ff578b2e", fill: "66578b2e", css: "--lnd" },
 ];
 const OTHER = { key: "oth", label: "Other", kml: "ff666666", fill: "66666666", css: "--ink-3" };
-function kindOf(tab) { return KINDS.find(k => k.test.test(tab)) || OTHER; }
+function kindOf(tab) { const n = arNorm(tab); return KINDS.find(k => k.test.test(n)) || OTHER; }
 
 /* ---------- small helpers ---------- */
 const $ = id => document.getElementById(id);
+/* Arabic before matching: the harakat (U+064B to U+0652), the superscript alef (U+0670) and the tatweel (U+0640) go;
+   أ إ آ ٱ become ا; ى and ی become ي; ک becomes ك. Arabic-Indic digits become 0 to 9. */
+function arNorm(s) {
+  return String(s == null ? "" : s).normalize("NFC")
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
+    .replace(/[\u0649\u06CC]/g, "\u064A")
+    .replace(/\u06A9/g, "\u0643")
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\s+/g, " ").trim();
+}
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function xmlEsc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function cdata(s) { return "<![CDATA[" + String(s).replace(/\]\]>/g, "]]]]><![CDATA[>") + "]]>"; }
@@ -287,19 +317,22 @@ function readCsv(text, name) {
 }
 
 /* ---------- columns ---------- */
+/* Tested on the normalised title (arNorm), so الشَّكل and الشـكل read as الشكل. The Arabic titles are those of the
+   template (sheet_vocab.py): الرمز, القرية, التاريخ (بيروت), رُصد بين, ما شوهد, الشكل (GeoJSON). Longitude is only
+   "خط الطول": the Bulldozing tab's الطول (م) is a length. */
 const COLS = {
-  shape: /shape|geojson|geometry|\bwkt\b/i,
-  id: /^\s*id\b/i,
-  village: /village|town/i,
-  date: /^\s*date/i,
-  seen: /seen between|between/i,
-  what: /^\s*what\b/i,
-  lat: /^\s*lat/i,
-  lon: /^\s*(lon|lng|long)/i,
+  shape: /shape|geojson|geometry|\bwkt\b|^(ال)?شكل/i,
+  id: /^\s*id\b|^(ال)?رمز/i,
+  village: /village|town|^(ال)?قري(ة|ه)|^(ال)?بلد(ة|ه)/i,
+  date: /^\s*date|^(ال)?تاريخ/i,
+  seen: /seen between|between|رصد بين|(^|\s)بين(\s|$)/i,
+  what: /^\s*what\b|^ما (شوهد|رصد)|^(ال)?وصف/i,
+  lat: /^\s*lat|^خط (ال)?عرض/i,
+  lon: /^\s*(lon|lng|long)|^خط (ال)?طول/i,
 };
 function findHeader(rows) {
   for (let i = 0; i < Math.min(rows.length, 15); i++) {
-    const vals = rows[i].cells.map(c => (c && c.v || "").trim());
+    const vals = rows[i].cells.map(c => arNorm(c && c.v || ""));
     if (vals.some(v => COLS.shape.test(v)) || (vals.some(v => COLS.lat.test(v)) && vals.some(v => COLS.lon.test(v)))) return i;
   }
   return -1;
@@ -326,7 +359,7 @@ function beirutOffset(y, m, day) {
 }
 function parseWhen(text) {
   if (!text) return null;
-  const m = /(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/.exec(String(text));
+  const m = /(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/.exec(arNorm(text));
   if (!m) return null;
   const y = +m[1], mo = +m[2], d = +m[3];
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
@@ -338,14 +371,16 @@ function parseWhen(text) {
    The later date, the first picture with the change, is when the mark appears on the time slider. */
 function parseSpan(text) {
   if (!text) return null;
-  const s = String(text);
+  const s = arNorm(text);
   const found = s.match(/\d{4}-\d{1,2}-\d{1,2}/g);
   if (!found) return null;
   const dates = found.map(parseWhen).filter(Boolean).map(w => w.date).sort();
   if (!dates.length) return null;
   if (dates.length >= 2) return { begin: dates[0], end: dates[dates.length - 1], first: dates[dates.length - 1] };
-  // One date is enough only when it is the second one ("? to 2026-07-15"): the first picture with the change.
-  if (/\b(to|and)\b/i.test(s.slice(0, s.indexOf(found[0])))) return { begin: "", end: dates[0], first: dates[0] };
+  // One date is enough only when it is the second one ("? to 2026-07-15", "؟ إلى 2026-07-15", "الى"): the first
+  // picture with the change. إلى and الى both normalise to الي.
+  const before = s.slice(0, s.indexOf(found[0]));
+  if (/\b(to|and)\b/i.test(before) || /(^|[\s?؟])(الي|حتي)(\s|$)/.test(before)) return { begin: "", end: dates[0], first: dates[0] };
   return null;
 }
 
@@ -477,15 +512,19 @@ function mergeGeoms(gs) {
 
 /* ---------- reading a workbook into features ---------- */
 const SKIP_TABS = /^(read ?me|readme|summary|lists?|instructions?|how to|start here|cases|timeline)/i;
+/* The Arabic template's Start here, Cases and Timeline tabs (طريقة التعبئة, الخلاصة, الخط الزمني), and the like,
+   tested on the normalised name. */
+const SKIP_TABS_AR = /^(طريق(ة|ه) (ال)?تعبئ(ة|ه)|(ال)?خلاص(ة|ه)|(ال)?خط (ال)?زمني|(ال)?ملخص|(ال)?تعليمات|(ال)?قوائم|اقراني)/;
+const EXAMPLE_ID = /^example/i, EXAMPLE_ID_AR = /^مثال/;
 function processTabs(tabs, skipExample) {
   const result = { tabs: [], features: [], problems: [] };
   for (const tab of tabs) {
-    if (tab.hidden || SKIP_TABS.test(tab.name)) continue;
+    if (tab.hidden || SKIP_TABS.test(tab.name) || SKIP_TABS_AR.test(arNorm(tab.name))) continue;
     const h = findHeader(tab.rows);
     if (h < 0) continue;
     const header = tab.rows[h].cells.map(c => (c && c.v || "").trim());
     const idx = {};
-    header.forEach((name, i) => { for (const [k, re] of Object.entries(COLS)) if (idx[k] === undefined && name && re.test(name)) idx[k] = i; });
+    header.forEach((name, i) => { const n = arNorm(name); for (const [k, re] of Object.entries(COLS)) if (idx[k] === undefined && n && re.test(n)) idx[k] = i; });
     if (idx.seen !== undefined && idx.date === idx.seen) delete idx.date;
     const kind = kindOf(tab.name);
     const stat = { name: tab.name, kind, rows: 0, mapped: 0, skipped: 0 };
@@ -495,7 +534,7 @@ function processTabs(tabs, skipExample) {
       const values = header.map((_, j) => get(j));
       if (!values.some(v => v)) continue;
       const id = get(idx.id);
-      if (skipExample && /^example/i.test(id)) continue;
+      if (skipExample && (EXAMPLE_ID.test(id) || EXAMPLE_ID_AR.test(arNorm(id)))) continue;
       stat.rows++;
       const props = {};
       header.forEach((name, j) => {
@@ -531,7 +570,7 @@ function processTabs(tabs, skipExample) {
       const when = parseWhen(dateText);
       const span = parseSpan(seenText);
       if (dateText && !when) result.problems.push({ kind: "warn", text: `${label}: the Date "${dateText}" could not be read, so ${span ? `the row appears on the time slider from its Seen between date, ${span.first}` : "the row is not on the time slider"}. Write it as 2026-07-31, or 2026-07-31 23:40.` });
-      else if (!when && seenText && !span) result.problems.push({ kind: "warn", text: `${label}: Seen between "${seenText}" could not be read, so the row is not on the time slider. Write both dates, as 2026-06-18 to 2026-07-15.` });
+      else if (!when && seenText && !span) result.problems.push({ kind: "warn", text: `${label}: Seen between "${seenText}" could not be read, so the row is not on the time slider. Write both dates, as 2026-06-18 to 2026-07-15 (or with إلى).` });
       stat.mapped++;
       result.features.push({
         tab: tab.name, kind, row: row.r, id,
@@ -576,7 +615,7 @@ function buildKml(res, title) {
     }).join("\n");
     return `<Folder><name>${xmlEsc(t.name)}</name>\n${pm}\n</Folder>`;
   }).join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>${xmlEsc(title)}</name>\n<description>${cdata("Made with Sheet to KMZ from " + esc(title) + ". Each folder is a tab of the sheet. On the time slider, a row with a Date shows on that day; a row with only Seen between appears from the first picture that shows the change.")}</description>\n${styles}\n${folders}\n</Document>\n</kml>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>${xmlEsc(title)}</name>\n<description>${cdata("Made with Sheet to KMZ from " + esc(title) + ". Each folder is a tab of the sheet. On the time slider, a row with a date in التاريخ (بيروت) (Date, Beirut time) shows on that day; a row with only رُصد بين (Seen between) appears from the first picture that shows the change.")}</description>\n${styles}\n${folders}\n</Document>\n</kml>\n`;
 }
 
 /* ---------- ZIP writing (for .kmz) ---------- */
@@ -727,7 +766,7 @@ $("file").addEventListener("change", e => { if (e.target.files.length) handle([.
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) handle([...e.dataTransfer.files]); });
 $("skipExample").addEventListener("change", () => { const f = $("file"); if (current) addMsg("warn", "Drop the file again to apply this choice."); });
-window.SheetToKmz = { readXlsx, readCsv, processTabs, parseShape, buildKml, buildGeojson, makeZip, parseWhen, parseSpan, beirutOffset };
+window.SheetToKmz = { readXlsx, readCsv, processTabs, parseShape, buildKml, buildGeojson, makeZip, parseWhen, parseSpan, beirutOffset, arNorm, kindOf };
 </script>
 </body>
 </html>
