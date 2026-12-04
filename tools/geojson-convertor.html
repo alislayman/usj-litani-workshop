@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoJSON Convertor</title>
+<style>
+:root {
+  --plane: #f6f5f1; --surface: #ffffff; --ink-1: #1d1f1c; --ink-2: #474a44; --ink-3: #6b6f66;
+  --hairline: #d9d7cf; --accent: #2f7d43; --accent-ink: #1d5a2c; --accent-wash: #e8f3ea;
+  --warn-wash: #fff4d6; --warn-ink: #6e4b00; --bad-wash: #fde9e7; --bad-ink: #8a1c12;
+  --brn: #d9560b; --pick: #1f6fd1;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--plane); color: var(--ink-1);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+h2 { font-size: 1.2rem; margin: 30px 0 8px; }
+h3 { font-size: 1.02rem; margin: 0 0 8px; }
+p { margin: 6px 0; }
+.lede { color: var(--ink-2); margin-bottom: 14px; }
+ol.steps { padding-left: 1.3em; margin: 8px 0 12px; }
+ol.steps li { margin: 4px 0; }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+.grid { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin: 10px 0; }
+.grid label { display: flex; flex-direction: column; gap: 4px; font-size: .92rem; color: var(--ink-2); }
+.grid label.inline { flex-direction: row; align-items: center; gap: 8px; }
+input[type=text], input[type=date], select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--hairline);
+  border-radius: 6px; background: var(--surface); color: var(--ink-1); }
+textarea { width: 100%; min-height: 120px; font-family: ui-monospace, Consolas, monospace; font-size: .88rem; }
+textarea.out { min-height: 0; height: 64px; resize: vertical; }
+input.wide { min-width: 320px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 4px; }
+button, a.btn { font: inherit; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface);
+  color: var(--ink-1); padding: 7px 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.copy { padding: 4px 10px; font-size: .9rem; }
+button:disabled { opacity: .5; cursor: default; }
+.msg { border-radius: 8px; padding: 8px 12px; margin: 6px 0; font-size: .95rem; }
+.msg.warn { background: var(--warn-wash); color: var(--warn-ink); }
+.msg.bad { background: var(--bad-wash); color: var(--bad-ink); }
+.msg.ok { background: var(--accent-wash); color: var(--accent-ink); }
+table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.result { border-left: 4px solid var(--brn); }
+.field { margin: 10px 0; }
+.field .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+.field .name { font-weight: 600; }
+.value { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; background: var(--plane); border: 1px solid var(--hairline);
+  border-radius: 6px; padding: 6px 8px; word-break: break-all; }
+.value[dir=rtl] { font-family: inherit; word-break: normal; }
+.preview svg { width: 100%; max-width: 560px; height: auto; display: block; background: var(--plane); border-radius: 8px; }
+.small { font-size: .9rem; color: var(--ink-3); }
+code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
+.hidden { display: none !important; }
+.ar { font-family: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GeoJSON Convertor</h1>
+  <p class="lede">Turns heat spots copied from <b>NASA FIRMS</b> and burnt areas from <b>EFFIS</b> into the text the
+    group's sheet needs, row by row: the <span lang="ar" dir="rtl">الشكل (GeoJSON)</span> (Shape, GeoJSON) cell, the
+    <span lang="ar" dir="rtl">التاريخ (بيروت)</span> (Date, Beirut time) cell and the <span lang="ar" dir="rtl">FIRMS وEFFIS</span> cell,
+    the way <b>Sheet to KMZ</b> reads them. What is pasted here stays in the browser; only the EFFIS buttons ask EFFIS's
+    own server for its burnt areas.</p>
+
+  <div class="card">
+    <div class="grid">
+      <label>Village
+        <select id="village"></select>
+      </label>
+      <label id="otherWrap" class="hidden">Its centre (latitude, longitude, or a Google Maps link)
+        <input type="text" id="otherCentre" class="wide" placeholder="33.2909, 35.5038">
+      </label>
+      <label><span><span lang="ar" dir="rtl">ما شوهد</span> (What was seen), optional</span>
+        <input type="text" id="what" class="wide" dir="auto" placeholder="for example: حريق في الأحراج شرق البلدة">
+      </label>
+    </div>
+    <p class="small">The village sets the map links, the EFFIS search and the distance check. The sentence in
+      <span lang="ar" dir="rtl">ما شوهد</span> also names the shape.</p>
+  </div>
+
+  <!-- ===================== NASA FIRMS ===================== -->
+  <h2>1. NASA FIRMS heat spots</h2>
+  <div class="card">
+    <ol class="steps">
+      <li>Choose the dates below (a few days round the fire are easiest) and press <b>Open NASA FIRMS here</b>: FIRMS
+        opens in ADVANCED MODE on those dates, the village in the middle of the map. Close its NOTIFICATIONS box (×).
+        VIIRS / Suomi NPP and MODIS / Terra can be ticked too, beside the layers ticked already. If no red squares show,
+        zoom out one step.</li>
+      <li>Click a heat spot: a box opens with one tab per satellite (on some screens, a list of the satellites at its
+        top), and the number on a tab counts its spots. It lists every spot near the click over the whole window, so keep
+        only the fire's rows; its <b>FILTER BY</b> list can show one day. Choose <b>UTC</b> at its top (it opens on Local
+        Time).</li>
+      <li>Select the rows of the fire's spots with the mouse, the title row (LATITUDE, LONGITUDE, ...) too if possible, and
+        copy them (Ctrl+C, or Command+C on a Mac). Rows from several tabs can be pasted one after the other: each paste
+        starts on a new line.</li>
+      <li>Paste them in the box below and press <b>Convert</b>. When FIRMS shows no spot for the fire, <b>Nothing in
+        FIRMS</b> writes the check as a sentence for the sheet.</li>
+    </ol>
+    <div class="grid">
+      <label>From <input type="date" id="firmsFrom" value="2026-03-01" min="2023-01-01" max="2026-12-31"></label>
+      <label>To <input type="date" id="firmsTo" value="2026-03-31" min="2023-01-01" max="2026-12-31"></label>
+      <a class="btn" id="firmsOpen" target="_blank" rel="noopener">Open NASA FIRMS here</a>
+    </div>
+    <p class="small">FIRMS shows at most 31 days at a time, so a longer window opens on its first 31 days, and the sentence
+      names the days the button opened. Inside FIRMS, its date box is the <b>last</b> day of the window and the days count
+      back from it; when the dates are changed there, the same dates are set here before <b>Convert</b>.</p>
+    <textarea id="firmsText" spellcheck="false" placeholder="latitude	longitude	bright_ti4	scan	track	acquire_time	satellite	instrument	confidence	...
+33.33474	35.53802	342.66	0.39	0.36	2026-06-05 10:45:00	N20	VIIRS	l	..."></textarea>
+    <div class="grid">
+      <label class="inline"><input type="radio" name="firmsTz" value="utc" checked> Times copied in UTC</label>
+      <label class="inline"><input type="radio" name="firmsTz" value="local"> Times copied in Local Time (this computer's clock)</label>
+      <label>Rows in the sheet
+        <select id="firmsGroup">
+          <option value="one">All spots as one fire (one row)</option>
+          <option value="day">One row per day (Beirut time)</option>
+          <option value="spot">One row per spot</option>
+        </select>
+      </label>
+    </div>
+    <div class="buttons"><button class="main" id="firmsConvert">Convert</button><button id="firmsNil">Nothing in FIRMS</button><button id="firmsClear">Clear</button></div>
+    <div id="firmsMsgs"></div>
+    <div id="firmsOut"></div>
+  </div>
+
+  <!-- ===================== EFFIS ===================== -->
+  <h2>2. EFFIS burnt areas</h2>
+  <div class="card">
+    <h3>Find the burnt areas EFFIS mapped near the village</h3>
+    <div class="grid">
+      <label>From <input type="date" id="effisFrom" value="2026-03-01" min="2016-01-01" max="2026-12-31"></label>
+      <label>To <input type="date" id="effisTo" value="2026-10-23" min="2016-01-01" max="2026-12-31"></label>
+      <button class="main" id="effisFind">Find on EFFIS</button>
+      <a class="btn" id="effisOpen" target="_blank" rel="noopener">Open the EFFIS map here</a>
+    </div>
+    <p class="small">Searches a box reaching about 3 km from the village centre on each side. A burnt area that only
+      touches the box is listed too, so check the distance and the map.</p>
+    <div id="effisFindMsgs"></div>
+    <div id="effisList"></div>
+
+    <h3 style="margin-top:22px">Or paste from EFFIS</h3>
+    <p class="small"><b>Open the EFFIS map here</b> opens EFFIS on the village with the burnt areas of these dates. Clicking
+      a burnt area there shows nothing. Its <b>Burnt area locator</b> (the flame icon on the right) lists them by date,
+      hectares and place, at most 100 and the newest first, so a window of a few weeks lists them all; <b>Zoom to burnt
+      area</b> (the magnifier with +) outlines one and adds its number to the page address, as <code>fire=577259</code>.
+      Paste here that address, or the number itself (several numbers separated by commas), or the whole text an EFFIS
+      link shows (GeoJSON, GML, or EFFIS's own record of a burnt area).</p>
+    <textarea id="effisText" spellcheck="false" placeholder="561941"></textarea>
+    <div class="buttons"><button class="main" id="effisConvert">Convert</button><button id="effisClear">Clear</button></div>
+    <div id="effisMsgs"></div>
+    <div id="effisOut"></div>
+  </div>
+
+  <h2>Into the sheet</h2>
+  <div class="card small">
+    <p>Each fire is one row of the tab <span lang="ar" dir="rtl">الحرائق</span> (Fires). Press <b>Copy</b> beside a value,
+      click its cell in the sheet and paste (Ctrl+V, or Command+V on a Mac). The shape is always one line, so it stays in
+      one cell, and a row holds one shape: heat spots, an EFFIS outline, or a scar drawn in Change Marker.</p>
+    <p>When FIRMS and EFFIS were both checked for the same fire, both sentences go in its one
+      <span lang="ar" dir="rtl">FIRMS وEFFIS</span> cell, one per line, as in the sheet's example row: paste the first,
+      then double-click the cell, go to the end of its text, press Alt+Enter (Option+Enter on a Mac) for a new line inside
+      the cell, and paste the second.</p>
+    <p><span lang="ar" dir="rtl">الرمز</span> (ID), <span lang="ar" dir="rtl">القرية</span> (Village),
+      <span lang="ar" dir="rtl">رُصد بين</span> (Seen between), <span lang="ar" dir="rtl">الأرض المحروقة</span> (Land burned),
+      <span lang="ar" dir="rtl">المساحة المحروقة (هكتار)</span> (Burned area, ha, measured in Change Marker),
+      <span lang="ar" dir="rtl">سبب الاشتعال كما يذكره المصدر</span> (Lit by, as a source says),
+      <span lang="ar" dir="rtl">المصادر والوسائط</span> (Sources and media), <span lang="ar" dir="rtl">الدليل</span> (Evidence)
+      and <span lang="ar" dir="rtl">ملاحظات</span> (Notes) are filled as the sheet's notes say.</p>
+    <p>FIRMS times are satellite passes in UTC; the page adds Beirut time (UTC+3 from the last Sunday of March to the last
+      Sunday of October, UTC+2 the rest of the year). EFFIS dates a burnt area by a satellite pass, in UTC (in the cases
+      checked, the time of a FIRMS pass over the fire), and many of its dates carry no time: the page keeps the day only,
+      as the sheet asks.</p>
+    <p>A FIRMS spot is the centre of a pixel 375 m (VIIRS) to 1 km (MODIS) wide, wider towards the edge of the satellite's
+      path (its SCAN and TRACK columns give the size in km): it says heat was seen there, not where the ground burned. An
+      EFFIS burnt area is the outline EFFIS drew from satellite pictures.</p>
+    <p><b>Save all as GeoJSON</b> keeps every result shown on this page in one file.</p>
+    <div class="buttons"><button id="saveAll" disabled>Save all as GeoJSON</button></div>
+  </div>
+  <p class="small">Prepared by Green Southerners for the USJ workshop, December 2026. Heat spots: NASA FIRMS. Burnt areas:
+    Copernicus EFFIS, European Commission.</p>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LRM = "‎", RLM = "‏";
+
+/* ---------- villages (the sheet's list; centres as on the group pages) ---------- */
+const VILLAGES = [
+  { en: "Arnoun", ar: "أرنون", lat: 33.330168, lon: 35.528150 },
+  { en: "Yohmor", ar: "يحمر الشقيف", lat: 33.312984, lon: 35.518949 },
+  { en: "Zawtar El Sharqiyeh", ar: "زوطر الشرقية", lat: 33.323815, lon: 35.474456 },
+  { en: "Zawtar El Gharbiyeh", ar: "زوطر الغربية", lat: 33.322972, lon: 35.458969 },
+  { en: "Deir Siryan", ar: "دير سريان", lat: 33.290856, lon: 35.503837 },
+  { en: "Other village", ar: "", lat: null, lon: null, other: true },
+];
+const STUDY = { from: "2026-03-01", to: "2026-10-23" };
+const LEB = { lonMin: 34.9, lonMax: 36.8, latMin: 32.9, latMax: 34.8 };
+const CELL_MAX = 32000;  // an .xlsx cell holds 32,767 characters; Sheet to KMZ reads the .xlsx
+const EFFIS = "https://maps.effis.emergency.copernicus.eu/effis";
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function looksLat(v) { return v >= LEB.latMin && v <= LEB.latMax; }
+function looksLon(v) { return v >= LEB.lonMin && v <= LEB.lonMax; }
+function pad(n) { return String(n).padStart(2, "0"); }
+function addMsg(box, kind, html) { const d = document.createElement("div"); d.className = "msg " + kind; d.innerHTML = html; $(box).appendChild(d); }
+
+/* What an Arabic keyboard types: Arabic-Indic digits, the Arabic decimal sign and the Arabic comma. */
+function normNums(s) {
+  return String(s || "").replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6F0)).replace(/٫/g, ".").replace(/،/g, ",");
+}
+/* A number written with a decimal comma (33,33474), as some computers show it. */
+function decimalComma(c) { return String(c).replace(/^(-?\d{1,3}),(\d+)$/, "$1.$2"); }
+function readPair(text) {
+  const t = normNums(text).trim();
+  let m = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) || /[?&](?:q|query|ll)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i.exec(t)
+    || /^\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*\)?\s*$/.exec(t);
+  const dc = !m && /^\s*\(?\s*(-?\d+,\d+)\s*[;\s]\s*(-?\d+,\d+)\s*\)?\s*$/.exec(t);
+  if (dc) m = [dc[0], decimalComma(dc[1]), decimalComma(dc[2])];
+  if (!m) return null;
+  const a = +m[1], b = +m[2];
+  if (looksLat(a) && looksLon(b)) return { lat: a, lon: b };
+  if (looksLon(a) && looksLat(b)) return { lat: b, lon: a };
+  return null;
+}
+function village() {
+  const v = VILLAGES[+$("village").value];
+  if (!v.other) return v;
+  const p = readPair($("otherCentre").value);
+  return p ? { en: "the place given", ar: "", lat: p.lat, lon: p.lon, other: true } : { en: "", ar: "", lat: null, lon: null, other: true };
+}
+
+/* ---------- Beirut time ---------- */
+/* Lebanon moves to UTC+3 at midnight on the last Sunday of March and back to UTC+2 at midnight on the last Sunday of
+   October (local time). */
+function lastSunday(year, month) { const d = new Date(Date.UTC(year, month + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d; }
+function beirutHours(utcMs) {
+  const y = new Date(utcMs).getUTCFullYear();
+  const start = lastSunday(y, 2).getTime() - 2 * 3600e3, end = lastSunday(y, 9).getTime() - 3 * 3600e3;
+  return utcMs >= start && utcMs < end ? 3 : 2;
+}
+function utcParts(ms) { const d = new Date(ms); return { day: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, hm: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` }; }
+function beirutParts(ms) { return utcParts(ms + beirutHours(ms) * 3600e3); }
+
+/* ---------- distances and shapes ---------- */
+function km(a, b) {
+  const R = 6371.0088, r = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function positions(g, out = []) {
+  if (!g) return out;
+  if (g.type === "Point") out.push(g.coordinates);
+  else if (g.type === "MultiPoint" || g.type === "LineString") g.coordinates.forEach(p => out.push(p));
+  else if (g.type === "Polygon" || g.type === "MultiLineString") g.coordinates.forEach(r => r.forEach(p => out.push(p)));
+  else if (g.type === "MultiPolygon") g.coordinates.forEach(poly => poly.forEach(r => r.forEach(p => out.push(p))));
+  else if (g.type === "GeometryCollection") g.geometries.forEach(x => positions(x, out));
+  return out;
+}
+function nearestKm(g, c) { const ps = positions(g); return ps.length ? Math.min(...ps.map(p => km(p, c))) : null; }
+function centreOf(g) {
+  const ps = positions(g); if (!ps.length) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  ps.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
+}
+function fixPos(p, notes) {
+  let lon = Number(p[0]), lat = Number(p[1]);
+  if (!isFinite(lon) || !isFinite(lat)) throw new Error("A coordinate is not a number.");
+  if (looksLat(lon) && looksLon(lat)) { [lon, lat] = [lat, lon]; notes.swapped = true; }
+  if (!(looksLon(lon) && looksLat(lat))) notes.outside = true;
+  return [lon, lat];
+}
+function roundPos(p, d) { const k = 10 ** d; return [Math.round(p[0] * k) / k, Math.round(p[1] * k) / k]; }
+function cleanRing(r, d, notes) {
+  const out = [];
+  r.forEach(p => { const q = roundPos(fixPos(p, notes), d); const l = out[out.length - 1]; if (!l || l[0] !== q[0] || l[1] !== q[1]) out.push(q); });
+  if (out.length && (out[0][0] !== out[out.length - 1][0] || out[0][1] !== out[out.length - 1][1])) out.push(out[0].slice());
+  return out;
+}
+function cleanGeom(g, d, notes) {
+  switch (g.type) {
+    case "Point": return { type: "Point", coordinates: roundPos(fixPos(g.coordinates, notes), d) };
+    case "MultiPoint": return { type: "MultiPoint", coordinates: g.coordinates.map(p => roundPos(fixPos(p, notes), d)) };
+    case "Polygon": return { type: "Polygon", coordinates: g.coordinates.map(r => cleanRing(r, d, notes)).filter(r => r.length >= 4) };
+    case "MultiPolygon": return { type: "MultiPolygon", coordinates: g.coordinates.map(poly => poly.map(r => cleanRing(r, d, notes)).filter(r => r.length >= 4)).filter(p => p.length) };
+    case "LineString": return { type: "LineString", coordinates: g.coordinates.map(p => roundPos(fixPos(p, notes), d)) };
+    case "MultiLineString": return { type: "MultiLineString", coordinates: g.coordinates.map(l => l.map(p => roundPos(fixPos(p, notes), d))) };
+    case "GeometryCollection": return { type: "GeometryCollection", geometries: g.geometries.map(x => cleanGeom(x, d, notes)) };
+    default: throw new Error("The shape type " + g.type + " is not one this page knows.");
+  }
+}
+/* Douglas-Peucker on one ring, in metres (lon scaled by the cosine of the latitude). */
+function simplifyRing(r, tolM) {
+  if (r.length <= 5) return r;
+  const lat0 = r[0][1] * Math.PI / 180, kx = 111320 * Math.cos(lat0), ky = 110540;
+  const xy = r.map(p => [p[0] * kx, p[1] * ky]);
+  const keep = new Uint8Array(r.length); keep[0] = keep[r.length - 1] = 1;
+  const stack = [[0, r.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(); let idx = -1, dmax = 0;
+    const [ax, ay] = xy[a], [bx, by] = xy[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = xy[i];
+      const dist = L === 0 ? Math.hypot(px - ax, py - ay) : Math.abs(dy * px - dx * py + bx * ay - by * ax) / L;
+      if (dist > dmax) { dmax = dist; idx = i; }
+    }
+    if (dmax > tolM && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+  }
+  const out = r.filter((_, i) => keep[i]);
+  return out.length >= 4 ? out : r;
+}
+function simplifyGeom(g, tolM) {
+  if (g.type === "Polygon") return { type: "Polygon", coordinates: g.coordinates.map(r => simplifyRing(r, tolM)) };
+  if (g.type === "MultiPolygon") return { type: "MultiPolygon", coordinates: g.coordinates.map(p => p.map(r => simplifyRing(r, tolM))) };
+  return g;
+}
+/* The one-line text for the Shape cell; simplified only if it would not fit an .xlsx cell. */
+function shapeLine(props, geom) {
+  let g = geom, line = JSON.stringify({ type: "Feature", properties: props, geometry: g }), tol = 0;
+  for (const t of [0.5, 1, 2, 3, 5, 8, 12, 20]) {
+    if (line.length <= CELL_MAX) break;
+    g = simplifyGeom(geom, t); tol = t;
+    line = JSON.stringify({ type: "Feature", properties: props, geometry: g });
+  }
+  return { line, geom: g, simplifiedM: line.length <= CELL_MAX ? tol : null, length: line.length };
+}
+
+/* ---------- Arabic wording for the FIRMS وEFFIS cell ---------- */
+function spotsAr(n, full) {
+  if (n === 1) return full ? "بقعة حرارية واحدة" : "بقعة واحدة";
+  if (n === 2) return full ? "بقعتان حراريتان" : "بقعتان";
+  if (n <= 10) return `${n} ${full ? "بقع حرارية" : "بقع"}`;
+  return `${n} ${full ? "بقعة حرارية" : "بقعة"}`;
+}
+function areasAr(n) {
+  if (n === 1) return "مساحة محروقة";
+  if (n === 2) return "مساحتان محروقتان";
+  if (n <= 10) return `${n} مساحات محروقة`;
+  return `${n} مساحة محروقة`;
+}
+/* A date in the right-to-left cell: a left-to-right mark before it and a right-to-left mark after it, so that the
+   punctuation and the number that follow stay on the Arabic side. */
+function dateAr(d) { return `${LRM}${d}${RLM}`; }
+const SAT_RE = /^(N|N20|N21|T|A|NPP|S-?NPP|NOAA-?2[01]|Terra|Aqua|L8|L9)$/i;
+const SAT = { N: "S-NPP", NPP: "S-NPP", "S-NPP": "S-NPP", N20: "NOAA-20", "NOAA-20": "NOAA-20", N21: "NOAA-21", "NOAA-21": "NOAA-21",
+  T: "Terra", TERRA: "Terra", A: "Aqua", AQUA: "Aqua", L8: "Landsat 8", L9: "Landsat 9", LANDSAT: "Landsat" };
+function satName(sat, instr) {
+  const s = SAT[String(sat || "").toUpperCase()] || (sat ? String(sat) : "");
+  const i = instr ? String(instr).toUpperCase() : "";
+  return [i, s].filter(Boolean).join(" ");
+}
+
+/* ---------- NASA FIRMS: reading what was pasted ---------- */
+/* The Fire Map's table has the columns latitude, longitude, ..., acquire_time (YYYY-MM-DD HH:MM:SS), satellite,
+   instrument, confidence, ..., frp, daynight. A FIRMS CSV file has acq_date and acq_time (HHMM) instead. Rows copied
+   without their title row are read by what each value looks like. */
+const DT = /(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):?(\d{2})(?::(\d{2}))?)?/;
+function splitRow(line) {
+  const l = line.replace(/(\d{4}-\d{1,2}-\d{1,2})\s+(\d{1,2}:\d{2}(?::\d{2})?)/g, "$1T$2");
+  if (l.includes("\t")) return l.split("\t").map(s => s.trim());
+  if ((l.match(/,/g) || []).length >= 2) return l.split(",").map(s => s.trim());
+  return l.trim().split(/\s+/);
+}
+function headerMap(cells) {
+  const low = cells.map(c => c.toLowerCase().replace(/[^a-z_0-9]/g, ""));
+  const find = (...names) => { for (const n of names) { const i = low.indexOf(n); if (i >= 0) return i; } return -1; };
+  const m = { lat: find("latitude", "lat"), lon: find("longitude", "lon", "lng", "long"), time: find("acquire_time", "acquiretime", "acq_datetime"),
+    date: find("acq_date", "acqdate", "date"), hhmm: find("acq_time", "acqtime", "time"), sat: find("satellite", "sat"),
+    instr: find("instrument"), conf: find("confidence"), frp: find("frp"), dn: find("daynight") };
+  return m.lat >= 0 && m.lon >= 0 ? m : null;
+}
+function timeFrom(text, hhmm) {
+  let m = DT.exec(String(text || ""));
+  if (!m) return null;
+  let h = m[4], mi = m[5], s = m[6];
+  // FIRMS's acq_time is HHMM in UTC; a spreadsheet drops its leading zeros (45 is 00:45, 5 is 00:05).
+  if (h === undefined && hhmm !== undefined && /^\d{1,4}$/.test(String(hhmm).trim())) {
+    const t = String(hhmm).trim().padStart(4, "0");
+    if (+t.slice(0, 2) <= 23 && +t.slice(2) <= 59) { h = t.slice(0, 2); mi = t.slice(2); }
+  }
+  return { y: +m[1], mo: +m[2], d: +m[3], h: h === undefined ? null : +h, mi: mi === undefined ? 0 : +mi, s: s ? +s : 0 };
+}
+function toUtcMs(t, tz) {
+  if (!t || t.h === null) return null;
+  if (tz === "local") return new Date(t.y, t.mo - 1, t.d, t.h, t.mi, t.s).getTime();
+  return Date.UTC(t.y, t.mo - 1, t.d, t.h, t.mi, t.s);
+}
+function parseFirms(text, tz) {
+  const lines = normNums(text).replace(/\r/g, "").split("\n").map(l => l.replace(/ /g, " ")).filter(l => l.trim());
+  const spots = [], skipped = [], merged = [];
+  let map = null;
+  for (const raw of lines) {
+    const cells = splitRow(raw).map(decimalComma);
+    const hm = headerMap(cells);
+    if (hm) { map = hm; continue; }
+    // Two rows run together (a second paste with no new line before it): only the first of them can be read.
+    if ((raw.match(/\d{4}-\d{1,2}-\d{1,2}[ T]\d{1,2}:\d{2}/g) || []).length > 1) merged.push(raw.trim());
+    let lat = null, lon = null, t = null, sat = "", instr = "", conf = "", frp = "";
+    if (map && cells.length > Math.max(map.lat, map.lon)) {
+      lat = parseFloat(cells[map.lat]); lon = parseFloat(cells[map.lon]);
+      if (map.time >= 0) t = timeFrom(cells[map.time]);
+      else if (map.date >= 0) t = timeFrom(cells[map.date], map.hhmm >= 0 ? cells[map.hhmm] : undefined);
+      sat = map.sat >= 0 ? cells[map.sat] : ""; instr = map.instr >= 0 ? cells[map.instr] : "";
+      conf = map.conf >= 0 ? cells[map.conf] : ""; frp = map.frp >= 0 ? cells[map.frp] : "";
+    }
+    if (!(isFinite(lat) && isFinite(lon) && ((looksLat(lat) && looksLon(lon)) || (looksLat(lon) && looksLon(lat))))) {
+      // no title row (or a line that does not fit it): the first latitude-like and longitude-like numbers
+      const pair = readPair(raw.trim());
+      if (pair) { lat = pair.lat; lon = pair.lon; }
+      else {
+        const nums = cells.filter(c => /^-?\d+\.\d+$/.test(c)).map(Number);
+        const iLat = nums.findIndex(looksLat), iLon = nums.findIndex((v, i) => i !== iLat && looksLon(v));
+        if (iLat >= 0 && iLon >= 0) { lat = nums[iLat]; lon = nums[iLon]; } else { lat = lon = null; }
+      }
+      // The date, then (in a FIRMS CSV) acq_time as HHMM in a cell of its own, then the satellite.
+      const iD = cells.findIndex(c => /^\d{4}-\d{1,2}-\d{1,2}/.test(c));
+      if (!t || t.h === null) {
+        const hhmm = iD >= 0 && /^\d{4}-\d{1,2}-\d{1,2}$/.test(cells[iD]) && /^\d{1,4}$/.test(cells[iD + 1] || "") ? cells[iD + 1] : undefined;
+        t = iD >= 0 ? timeFrom(cells[iD], hhmm) : (t || timeFrom(raw));
+      }
+      if (!instr) instr = (cells.find(c => /^(VIIRS|MODIS|OLI|LANDSAT)$/i.test(c)) || "");
+      if (!sat && iD >= 0) {
+        let j = iD + 1;
+        if (/^\d{1,4}$/.test(cells[j] || "")) j++;
+        sat = SAT_RE.test(cells[j] || "") ? cells[j] : "";
+      }
+    } else if (looksLat(lon) && looksLon(lat)) { [lat, lon] = [lon, lat]; }
+    if (lat === null || lon === null || !isFinite(lat) || !isFinite(lon)) { skipped.push(raw.trim()); continue; }
+    spots.push({ lat, lon, t, utc: toUtcMs(t, tz), day: t ? `${t.y}-${pad(t.mo)}-${pad(t.d)}` : null, sat, instr, conf, frp });
+  }
+  return { spots, skipped, merged, hadHeader: !!map };
+}
+
+/* ---------- FIRMS: results ---------- */
+/* The days the FIRMS button opens: the dates given, cut to FIRMS's 31 days. */
+function firmsWindow() {
+  let from = $("firmsFrom").value || STUDY.from, to = $("firmsTo").value || from;
+  if (to < from) [from, to] = [to, from];
+  const f = new Date(from + "T00:00:00Z"), t = new Date(to + "T00:00:00Z");
+  if ((t - f) / 864e5 > 30) to = new Date(f.getTime() + 30 * 864e5).toISOString().slice(0, 10);
+  return { from, to };
+}
+/* Zoom 13: at 14 the FIRMS map asks for fire tiles its server does not draw (measured 2026-12-05). */
+function firmsLink() {
+  const v = village(); if (v.lat === null) return null;
+  const w = firmsWindow();
+  return `https://firms.modaps.eosdis.nasa.gov/map/#m:advanced;d:${w.from}..${w.to};@${v.lon.toFixed(3)},${v.lat.toFixed(3)},13.0z`;
+}
+function updateFirmsLink() { const a = $("firmsOpen"), u = firmsLink(); if (u) { a.href = u; a.removeAttribute("aria-disabled"); a.style.opacity = ""; } else { a.removeAttribute("href"); a.style.opacity = ".5"; } }
+
+function firmsResult(spots, tz) {
+  const v = village(), what = $("what").value.trim();
+  const timed = spots.filter(s => s.utc !== null).sort((a, b) => a.utc - b.utc);
+  const notes = {};
+  const coords = spots.map(s => roundPos(fixPos([s.lon, s.lat], notes), 5));
+  const geom = coords.length === 1 ? { type: "Point", coordinates: coords[0] } : { type: "MultiPoint", coordinates: coords };
+  const firstB = timed.length ? beirutParts(timed[0].utc) : null;
+  // With no time, a spot's Beirut day is its UTC day or the next, so the Date cell is left to the analyst.
+  const dayCell = firstB ? firstB.day : "";
+  const untimedDays = [...new Set(spots.filter(s => s.utc === null).map(s => s.day).filter(Boolean))].sort();
+  // passes: spots of one satellite at one minute
+  const passes = [];
+  for (const s of timed) {
+    const key = s.utc + "|" + satName(s.sat, s.instr);
+    let p = passes.find(x => x.key === key);
+    if (!p) { p = { key, utc: s.utc, sat: satName(s.sat, s.instr), n: 0 }; passes.push(p); }
+    p.n++;
+  }
+  const untimed = spots.length - timed.length;
+  const parts = passes.map(p => {
+    const u = utcParts(p.utc), b = beirutParts(p.utc);
+    const dayNote = b.day !== u.day ? ` ${LRM}${b.day}` : "";
+    return `${LRM}${u.day} الساعة ${u.hm} UTC (${b.hm}${dayNote} بتوقيت بيروت)` + (passes.length > 1 || spots.length > 1 ? `: ${spotsAr(p.n, false)}` : "") + (p.sat ? `، ${p.sat}` : "");
+  });
+  if (untimed) {
+    const on = untimedDays.length ? `${untimedDays.map(dateAr).join("، ")} (UTC)، ` : "";
+    parts.push(untimed === spots.length ? `${on}بلا وقت` : `${spotsAr(untimed, false)} ${on}بلا وقت`);
+  }
+  // The window is the one the FIRMS button opened, written only when it holds every spot (UTC days, as FIRMS counts
+  // them). The count is the spots copied for this fire, not every spot FIRMS showed in the window.
+  const { from, to } = firmsWindow();
+  const utcDays = spots.map(s => s.utc !== null ? utcParts(s.utc).day : s.day).filter(Boolean);
+  const inside = utcDays.length === spots.length && utcDays.every(d => d >= from && d <= to);
+  const windowAr = inside ? ` من ${LRM}${from} إلى ${dateAr(to)}` : "";
+  const cellText = `${RLM}FIRMS${windowAr}: لهذا الحريق ${spotsAr(spots.length, true)}، ${parts.join("؛ ")}.`;
+  const name = what || `${spotsAr(spots.length, true)}${v.ar ? " في " + v.ar : ""}`;
+  const props = { name, date: dayCell || undefined, source: "NASA FIRMS" };
+  const sl = shapeLine(props, geom);
+  const msgs = [];
+  if (notes.swapped) msgs.push(["warn", "Latitude and longitude looked swapped, so they were swapped back. Check the map."]);
+  if (notes.outside) msgs.push(["bad", "A spot is outside Lebanon. Check what was pasted."]);
+  if (untimed) msgs.push(["warn", `${untimed} spot(s) had no time, so their Beirut day is unknown: the UTC day FIRMS gives (${untimedDays.join(", ") || "none"}) or the day after.`
+    + (timed.length ? "" : " The Date cell is left empty.")]);
+  if (!inside) msgs.push(["ok", `The spots are not all inside the days the FIRMS button opens (${from} to ${to}), so the sentence names no window. The dates above can be set to the days FIRMS showed, then Convert again.`]);
+  if (tz === "local") msgs.push(["warn", "Times were read in this computer's own clock and turned into UTC and Beirut time. If FIRMS showed UTC, choose <b>Times copied in UTC</b> and convert again."]);
+  if (v.lat !== null) {
+    const d = nearestKm(geom, [v.lon, v.lat]);
+    if (d !== null && d > 3) msgs.push(["warn", `The nearest spot is ${d.toFixed(1)} km from the centre of ${esc(v.en)}: check that it is the village's fire.`]);
+  }
+  const days = [...new Set(timed.map(s => beirutParts(s.utc).day))];
+  if (days.length > 1) msgs.push(["warn", `The spots fall on ${days.length} days (Beirut time): ${days.join(", ")}. The date given is the first. One row per day may be clearer.`]);
+  if (dayCell && (dayCell < STUDY.from || dayCell > STUDY.to)) msgs.push(["warn", `${dayCell} is outside the study window, 1 March to 23 October 2026.`]);
+  return {
+    title: spots.length === 1 ? `FIRMS: one heat spot` + (dayCell ? `, ${dayCell}` : "") : `FIRMS: ${spots.length} heat spots` + (days.length ? `, ${days[0]}` + (days.length > 1 ? ` to ${days[days.length - 1]}` : "") : ""),
+    sl, dayCell, dayNote: dayCell ? "the Beirut day of the first spot" : "unknown: no spot has a time", cellText, what, msgs, centre: v.lat !== null ? [v.lon, v.lat] : null, vname: v.en,
+    feature: { type: "Feature", properties: { ...props, firms_effis: cellText }, geometry: sl.geom },
+  };
+}
+
+/* ---------- EFFIS: asking its service and reading its text ---------- */
+function effisBox(v) { return { s: v.lat - 0.02695, w: v.lon - 0.03225, n: v.lat + 0.02695, e: v.lon + 0.03225 }; }
+function nextDay(iso) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+function effisSearchUrl(v, from, to) {
+  const b = effisBox(v), f4 = x => x.toFixed(4);
+  // The filter's box is written latitude first (WFS 1.1.0 with EPSG:4326); written longitude first it finds nothing.
+  const filter = `<Filter xmlns="http://www.opengis.net/ogc" xmlns:gml="http://www.opengis.net/gml"><And><BBOX><PropertyName>msGeometry</PropertyName>`
+    + `<gml:Envelope srsName="EPSG:4326"><gml:lowerCorner>${f4(b.s)} ${f4(b.w)}</gml:lowerCorner><gml:upperCorner>${f4(b.n)} ${f4(b.e)}</gml:upperCorner></gml:Envelope></BBOX>`
+    + `<PropertyIsGreaterThanOrEqualTo><PropertyName>FIREDATE</PropertyName><Literal>${from}</Literal></PropertyIsGreaterThanOrEqualTo>`
+    + `<PropertyIsLessThan><PropertyName>FIREDATE</PropertyName><Literal>${nextDay(to)}</Literal></PropertyIsLessThan></And></Filter>`;
+  return `${EFFIS}?service=WFS&version=1.1.0&request=GetFeature&typeName=ms:modis.ba.poly&outputFormat=geojson`
+    + `&PROPERTYNAME=id,FIREDATE,AREA_HA,PROVINCE&SORTBY=FIREDATE&FILTER=${encodeURIComponent(filter)}`;
+}
+/* The EFFIS map (its current viewer) on the village, with the burnt areas of the dates given: c is the centre in Web
+   Mercator metres, rdaFrom and rdaTo the Rapid Damage Assessment dates its Burnt area locator lists. */
+function effisMapLink() {
+  const v = village(); if (v.lat === null) return null;
+  let from = $("effisFrom").value || STUDY.from, to = $("effisTo").value || STUDY.to;
+  if (to < from) [from, to] = [to, from];
+  const R = 6378137, x = v.lon * Math.PI / 180 * R, y = Math.log(Math.tan(Math.PI / 4 + v.lat * Math.PI / 360)) * R;
+  return `https://forest-fire.emergency.copernicus.eu/apps/effis.csv/?c=${x.toFixed(0)},${y.toFixed(0)}&z=13&t=sentinel2`
+    + `&tiles=modis.ba&rdaFrom=${from}&rdaTo=${to}&rdaDateRange=custom`;
+}
+function updateEffisLink() { const a = $("effisOpen"), u = effisMapLink(); if (u) { a.href = u; a.style.opacity = ""; } else { a.removeAttribute("href"); a.style.opacity = ".5"; } }
+function effisIdUrl(ids) {
+  return `${EFFIS}?service=WFS&version=1.1.0&request=GetFeature&typeName=ms:modis.ba.poly`
+    + `&featureID=${ids.map(i => "modis.ba.poly." + i).join(",")}&outputFormat=geojson&PROPERTYNAME=id,FIREDATE,AREA_HA,PROVINCE`;
+}
+async function getJson(url) {
+  let r;
+  try { r = await fetch(url, { cache: "no-store" }); }
+  catch (e) { throw new Error("EFFIS did not answer. Its service is sometimes down; try again later."); }
+  const text = await r.text();
+  if (!r.ok) throw new Error(`EFFIS answered with an error (HTTP ${r.status}).`);
+  try { return JSON.parse(text); } catch (e) { throw new Error("EFFIS answered, but not with GeoJSON."); }
+}
+/* GML as EFFIS gives it by default (WFS 1.1.0: posList written latitude first). The order is checked point by point
+   against Lebanon's latitudes and longitudes, so either order reads right. */
+function gmlNums(s) { return s.trim().split(/[\s,]+/).filter(Boolean).map(Number); }
+function gmlRing(node) {
+  const pl = node.getElementsByTagNameNS("*", "posList")[0];
+  let nums = [];
+  if (pl) nums = gmlNums(pl.textContent);
+  else {
+    const cs = node.getElementsByTagNameNS("*", "coordinates")[0];
+    if (cs) nums = gmlNums(cs.textContent);
+    else Array.from(node.getElementsByTagNameNS("*", "pos")).forEach(p => nums.push(...gmlNums(p.textContent)));
+  }
+  const ring = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) ring.push([nums[i], nums[i + 1]]);
+  return ring;
+}
+function fromGml(text) {
+  const d = new DOMParser().parseFromString(text, "application/xml");
+  if (d.getElementsByTagName("parsererror").length) throw new Error("The GML text could not be read: copy all of it again.");
+  const feats = [];
+  let members = Array.from(d.getElementsByTagNameNS("*", "featureMember"));
+  if (!members.length) members = Array.from(d.getElementsByTagNameNS("*", "featureMembers")).flatMap(m => Array.from(m.children));
+  if (!members.length) members = [d.documentElement];
+  for (const m of members) {
+    const polys = Array.from(m.getElementsByTagNameNS("*", "Polygon")).map(p => {
+      const ext = p.getElementsByTagNameNS("*", "exterior")[0] || p.getElementsByTagNameNS("*", "outerBoundaryIs")[0];
+      const ints = Array.from(p.getElementsByTagNameNS("*", "interior")).concat(Array.from(p.getElementsByTagNameNS("*", "innerBoundaryIs")));
+      return [ext ? gmlRing(ext) : gmlRing(p)].concat(ints.map(gmlRing)).filter(r => r.length >= 3);
+    }).filter(p => p.length);
+    if (!polys.length) continue;
+    const prop = n => { const e = m.getElementsByTagNameNS("*", n)[0]; return e ? e.textContent.trim() : undefined; };
+    feats.push({ type: "Feature", properties: { id: prop("id"), FIREDATE: prop("FIREDATE"), AREA_HA: prop("AREA_HA"), PROVINCE: prop("PROVINCE") },
+      geometry: polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys } });
+  }
+  if (!feats.length) throw new Error("No burnt area was found in the GML text.");
+  return feats;
+}
+function featuresFromText(text) {
+  const t = text.trim().replace(/[“”„″]/g, '"');
+  // GML copied from the browser's own view of an EFFIS link starts with a line of the browser's ("This XML file does
+  // not appear to have any style information ..."): the GML starts at the first "<".
+  const lt = t.indexOf("<"), br = t.indexOf("{");
+  if (lt >= 0 && (br < 0 || lt < br)) return fromGml(t.slice(lt));
+  let obj;
+  try { obj = JSON.parse(t); }
+  catch (e) {
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    try { obj = JSON.parse(t.slice(a, b + 1)); } catch (e2) { throw new Error("The text is cut or broken: copy all of it again."); }
+  }
+  if (obj.type === "FeatureCollection") return (obj.features || []).filter(f => f && f.geometry);
+  if (obj.type === "Feature") return [obj];
+  if (obj.type && obj.coordinates) return [{ type: "Feature", properties: {}, geometry: obj }];
+  // EFFIS's own record of a burnt area (api.effis.emergency.copernicus.eu/rest/2/burntareas/...): the shape sits in "shape"
+  const recs = Array.isArray(obj.results) ? obj.results : [obj];
+  const fromRec = recs.filter(r => r && r.shape && r.shape.type && r.shape.coordinates).map(r => ({ type: "Feature",
+    properties: { id: r.id !== undefined ? String(r.id) : undefined, FIREDATE: r.firedate, AREA_HA: r.area_ha, PROVINCE: r.province },
+    geometry: r.shape }));
+  if (fromRec.length) return fromRec;
+  throw new Error("The text holds no shape.");
+}
+/* Burnt area numbers in what was pasted: bare numbers, modis.ba.poly.<n>, or an EFFIS page or record address
+   (fire=<n>, /burntareas/.../<n>/). */
+function effisIds(text) {
+  const t = normNums(text).trim();
+  const fromUrl = [...t.matchAll(/(?:^|[?&#\s])fire=(\d{3,9})/g), ...t.matchAll(/burntareas\/[a-z]+\/(\d{3,9})/gi)].map(m => m[1]);
+  if (fromUrl.length && /^(\s|https?:\/\/\S+|fire=\d+)+$/.test(t)) return [...new Set(fromUrl)];
+  if (/^[\s,;]*(?:(?:modis\.ba\.poly\.)?\d{3,9}[\s,;]*)+$/i.test(t)) return [...new Set(t.match(/\d{3,9}/g))];
+  return null;
+}
+/* EFFIS's FIREDATE is a satellite pass in UTC (its record service adds +02:00, the server's own offset, which the
+   cases checked against FIRMS passes do not bear out, so the offset is not read). A time of 00:00 means a day with no
+   time. Kept as a Beirut day. */
+function effisDay(p) {
+  const m = /(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(p && p.FIREDATE || ""));
+  if (!m) return "";
+  if (m[4] === undefined || (m[4] === "00" && m[5] === "00")) return `${m[1]}-${m[2]}-${m[3]}`;
+  return beirutParts(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).day;
+}
+function haText(v) { const n = Number(v); return isFinite(n) ? (Math.round(n * 10) / 10).toString() : ""; }
+
+function effisResult(feats, searched, fromGmlText) {
+  const v = village(), what = $("what").value.trim(), notes = {};
+  const geoms = feats.map(f => cleanGeom(f.geometry, 6, notes));
+  const polys = [];
+  geoms.forEach(g => { if (g.type === "Polygon") polys.push(g.coordinates); else if (g.type === "MultiPolygon") g.coordinates.forEach(p => polys.push(p)); });
+  const geom = polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys };
+  const ps = feats.map(f => f.properties || {});
+  const ids = ps.map(p => p.id).filter(x => x !== undefined && x !== null && x !== "");
+  const days = [...new Set(ps.map(effisDay).filter(Boolean))].sort();
+  const haSum = ps.reduce((s, p) => s + (isFinite(Number(p.AREA_HA)) && p.AREA_HA !== undefined && p.AREA_HA !== null ? Number(p.AREA_HA) : 0), 0);
+  const haKnown = ps.some(p => p.AREA_HA !== undefined && p.AREA_HA !== null && p.AREA_HA !== "");
+  const places = [...new Set(ps.map(p => p.PROVINCE).filter(x => x && x !== "N.A."))];
+  const windowAr = searched ? ` من ${LRM}${searched.from} إلى ${dateAr(searched.to)}` : "";
+  // The hectares come after the words, so the number needs no agreement with هكتار.
+  const n = feats.length, two = n === 2;
+  let cellText;
+  if (n === 1) {
+    cellText = `${RLM}EFFIS${windowAr}: لهذا الحريق مساحة محروقة` + (ids.length ? ` رقم ${ids[0]}` : "") + (days.length ? `، تاريخها ${dateAr(days[0])}` : "")
+      + (haKnown ? `، ومساحتها بالهكتار بحسب EFFIS${RLM}: ${haText(haSum)}` : "") + ".";
+  } else {
+    const idWord = two ? "رقماهما" : "أرقامها";
+    const dayWord = days.length === 1 ? (two ? "تاريخهما" : "تاريخها") : (two ? "تاريخاهما" : "تواريخها");
+    cellText = `${RLM}EFFIS${windowAr}: لهذا الحريق ${areasAr(n)}` + (ids.length ? ` (${idWord} ${ids.join("، ")})` : "")
+      + (days.length ? `، ${dayWord} ${days.map(dateAr).join("، ")}` : "")
+      + (haKnown ? `، ومجموع ${two ? "مساحتيهما" : "مساحاتها"} بالهكتار بحسب EFFIS${RLM}: ${haText(haSum)}` : "") + ".";
+  }
+  const name = what || (n === 1 ? `مساحة محروقة رسمها EFFIS` + (ids.length ? ` (${ids[0]})` : "")
+    : `${areasAr(n)} ${two ? "رسمهما" : "رسمها"} EFFIS`);
+  const props = { name, date: days[0] || undefined, source: "Copernicus EFFIS", effis_id: ids.length ? ids.join(",") : undefined, area_ha: haKnown ? +haText(haSum) : undefined };
+  const sl = shapeLine(props, geom);
+  const msgs = [];
+  if (notes.swapped) msgs.push(fromGmlText ? ["ok", "EFFIS's GML writes latitude first; the shape was turned into GeoJSON's longitude, latitude."]
+    : ["warn", "Latitude and longitude looked swapped, so they were swapped back. Check the map."]);
+  if (notes.outside) msgs.push(["bad", "Part of the shape is outside Lebanon. Check what was pasted."]);
+  if (sl.simplifiedM === null) msgs.push(["bad", `The shape is still ${sl.length.toLocaleString("en")} characters, too long for one cell. Leave the Shape cell empty and note the EFFIS number instead.`]);
+  else if (sl.simplifiedM > 0) msgs.push(["warn", `The outline was simplified to about ${sl.simplifiedM} m so that it fits one cell. <b>Save all as GeoJSON</b> keeps it as simplified here.`]);
+  if (days.length > 1) msgs.push(["warn", `The burnt areas carry ${days.length} dates: ${days.join(", ")}. The date given is the first.`]);
+  if (v.lat !== null) {
+    const d = nearestKm(geom, [v.lon, v.lat]);
+    if (d !== null && d > 3) msgs.push(["warn", `The burnt area is ${d.toFixed(1)} km from the centre of ${esc(v.en)} at its nearest: check that it is the village's.`]);
+  }
+  if (places.length === 1) msgs.push(["ok", `EFFIS names the place ${esc(places[0])}. That name is a hint, not proof of the village.`]);
+  else if (places.length > 1) msgs.push(["ok", `EFFIS names the places ${places.slice(0, -1).map(esc).join(", ")} and ${esc(places[places.length - 1])}. These names are hints, not proof of the village.`]);
+  if (haKnown) msgs.push(["ok", `EFFIS gives ${haText(haSum)} ha; it is in the <span lang="ar" dir="rtl">FIRMS وEFFIS</span> sentence. <span lang="ar" dir="rtl">المساحة المحروقة (هكتار)</span> (Burned area, ha) is the scar measured in Change Marker.`]);
+  return {
+    title: n === 1 ? `EFFIS: burnt area ${ids[0] || ""}`.trim() + (days[0] ? `, ${days[0]}` : "") : `EFFIS: ${n} burnt areas`,
+    sl, dayCell: days[0] || "", dayNote: "EFFIS's date as a Beirut day: the satellite pass that saw the burnt area",
+    cellText, what, msgs, centre: v.lat !== null ? [v.lon, v.lat] : null, vname: v.en,
+    feature: { type: "Feature", properties: { ...props, firms_effis: cellText }, geometry: sl.geom },
+  };
+}
+
+/* ---------- drawing ---------- */
+function svgOf(items, centre, opts = {}) {
+  const all = []; items.forEach(it => positions(it.geom, all)); if (centre) all.push(centre);
+  if (!all.length) return "";
+  let x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
+  const padD = Math.max((x1 - x0), (y1 - y0), 0.004) * 0.15; x0 -= padD; x1 += padD; y0 -= padD; y1 += padD;
+  const k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
+  const W = 560, H = Math.max(200, Math.min(520, W * (y1 - y0) / ((x1 - x0) * k)));
+  const sx = W / (x1 - x0), sy = H / (y1 - y0);
+  const P = p => `${((p[0] - x0) * sx).toFixed(1)},${((y1 - p[1]) * sy).toFixed(1)}`;
+  let s = `<svg viewBox="0 0 ${W} ${H.toFixed(0)}" xmlns="http://www.w3.org/2000/svg" role="img">`;
+  items.forEach((it, i) => {
+    const col = it.picked ? "var(--pick)" : "var(--brn)";
+    const draw = g => {
+      if (g.type === "Polygon") s += `<path d="${g.coordinates.map(r => "M" + r.map(P).join("L") + "Z").join("")}" fill="${col}" fill-opacity=".35" stroke="${col}" stroke-width="1.5" fill-rule="evenodd"${it.onclick ? ` data-i="${i}" style="cursor:pointer"` : ""}/>`;
+      else if (g.type === "MultiPolygon") g.coordinates.forEach(c => draw({ type: "Polygon", coordinates: c }));
+      else if (g.type === "Point") s += `<circle cx="${P(g.coordinates).split(",")[0]}" cy="${P(g.coordinates).split(",")[1]}" r="6" fill="${col}" stroke="#fff" stroke-width="1.5"/>`;
+      else if (g.type === "MultiPoint") g.coordinates.forEach(c => draw({ type: "Point", coordinates: c }));
+    };
+    draw(it.geom);
+    if (opts.labels) { const c = centreOf(it.geom); if (c) { const [cx, cy] = P(c).split(","); s += `<text x="${cx}" y="${cy}" font-size="13" font-weight="700" text-anchor="middle" fill="var(--ink-1)" stroke="var(--plane)" stroke-width="3" paint-order="stroke">${i + 1}</text>`; } }
+  });
+  if (centre) { const [cx, cy] = P(centre).split(","); s += `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ink-1)"/><text x="${+cx + 8}" y="${+cy - 8}" font-size="12" fill="var(--ink-2)">${esc(opts.centreName || "centre")}</text>`; }
+  const kmW = (x1 - x0) * 111.32 * k, bar = kmW > 6 ? 2 : kmW > 2.5 ? 1 : 0.5, barPx = bar / kmW * W;
+  s += `<line x1="12" y1="${(H - 14).toFixed(0)}" x2="${(12 + barPx).toFixed(0)}" y2="${(H - 14).toFixed(0)}" stroke="var(--ink-1)" stroke-width="2"/><text x="12" y="${(H - 20).toFixed(0)}" font-size="11" fill="var(--ink-2)">${bar} km</text>`;
+  return s + "</svg>";
+}
+
+/* ---------- results on the page ---------- */
+function copyText(text, btn) {
+  const done = () => { const o = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = o, 1500); };
+  const fallback = () => {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) done(); else { btn.textContent = "Select and press Ctrl+C"; const v = btn.closest(".field").querySelector(".value, textarea"); if (v) { const r = document.createRange(); r.selectNodeContents(v); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+}
+function field(name, value, opts = {}) {
+  const id = "f" + Math.random().toString(36).slice(2);
+  const valHtml = opts.area ? `<textarea class="out value" readonly id="${id}" spellcheck="false">${esc(value)}</textarea>`
+    : `<div class="value" id="${id}"${opts.rtl ? ' dir="rtl" lang="ar"' : ""}>${esc(value) || "&nbsp;"}</div>`;
+  return `<div class="field"><div class="head"><span class="name">${name}</span>${value ? `<button class="copy" data-copy="${id}">Copy</button>` : ""}</div>${valHtml}${opts.note ? `<div class="small">${opts.note}</div>` : ""}</div>`;
+}
+/* Save all writes the results shown on the page, so a result cleared or converted again is not saved. */
+function shownResults() { return [...document.querySelectorAll(".card.result")].map(d => d._res).filter(Boolean); }
+function updateSaveAll() { $("saveAll").disabled = !shownResults().length; }
+function clearBox(box) { $(box).innerHTML = ""; updateSaveAll(); }
+/* A checked source with nothing on it: one sentence, for a line of the fire's FIRMS وEFFIS cell. */
+function renderNil(title, cellText, box) {
+  const div = document.createElement("div"); div.className = "card";
+  div.innerHTML = `<h3>${esc(title)}</h3>` + field(`<span lang="ar" dir="rtl">FIRMS وEFFIS</span>`, cellText, { rtl: true,
+    note: "A line of the fire's FIRMS وEFFIS cell: the check is written even when nothing was found." });
+  div.querySelector("button[data-copy]").addEventListener("click", ev => copyText(cellText, ev.target));
+  $(box).appendChild(div);
+}
+function renderResult(res, box) {
+  const c = res.centre ? [res.centre[1], res.centre[0]] : null;
+  const mid = centreOf(res.sl.geom);
+  const gmaps = mid ? `https://www.google.com/maps/search/?api=1&query=${mid[1].toFixed(5)},${mid[0].toFixed(5)}` : null;
+  const div = document.createElement("div");
+  div.className = "card result";
+  div.innerHTML = `<h3>${esc(res.title)}</h3>`
+    + res.msgs.map(([k, h]) => `<div class="msg ${k}">${h}</div>`).join("")
+    + field(`<span lang="ar" dir="rtl">الشكل (GeoJSON)</span> (Shape, GeoJSON)`, res.sl.line, { area: true, note: `${res.sl.line.length.toLocaleString("en")} characters, one line.` })
+    + field(`<span lang="ar" dir="rtl">التاريخ (بيروت)</span> (Date, Beirut time)`, res.dayCell, { note: res.dayNote })
+    + (res.what ? field(`<span lang="ar" dir="rtl">ما شوهد</span> (What was seen)`, res.what, { rtl: /[؀-ۿ]/.test(res.what) }) : "")
+    + field(`<span lang="ar" dir="rtl">FIRMS وEFFIS</span>`, res.cellText, { rtl: true })
+    + `<div class="preview">${svgOf([{ geom: res.sl.geom }], res.centre, { centreName: res.vname })}</div>`
+    + `<div class="buttons">${gmaps ? `<a class="btn" target="_blank" rel="noopener" href="${gmaps}">See it on Google Maps</a>` : ""}`
+    + `<button data-save="1">Save as GeoJSON</button></div>`;
+  div.querySelectorAll("button[data-copy]").forEach(b => b.addEventListener("click", () => {
+    const el = $(b.dataset.copy); copyText(el.tagName === "TEXTAREA" ? el.value : el.textContent, b);
+  }));
+  div.querySelector("button[data-save]").addEventListener("click", () => saveGeojson([res.feature], res.title));
+  div._res = res;
+  $(box).appendChild(div);
+  updateSaveAll();
+}
+function saveGeojson(features, title) {
+  const blob = new Blob([JSON.stringify({ type: "FeatureCollection", features }, null, 1)], { type: "application/geo+json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = (title || "shapes").replace(/[\\/:*?"<>|,]+/g, " ").replace(/\s+/g, " ").trim() + ".geojson";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* ---------- FIRMS: the button ---------- */
+function firmsNil() {
+  $("firmsMsgs").innerHTML = ""; clearBox("firmsOut");
+  const { from, to } = firmsWindow();
+  renderNil("FIRMS: nothing found", `${RLM}FIRMS من ${LRM}${from} إلى ${dateAr(to)}: فُحص، ولا بقعة حرارية.`, "firmsOut");
+}
+function firmsConvert() {
+  $("firmsMsgs").innerHTML = ""; clearBox("firmsOut");
+  const text = $("firmsText").value;
+  if (!text.trim()) { addMsg("firmsMsgs", "bad", "Paste the rows of the FIRMS table first."); return; }
+  const tz = document.querySelector("input[name=firmsTz]:checked").value;
+  const { spots, skipped, merged } = parseFirms(text, tz);
+  if (merged.length) addMsg("firmsMsgs", "bad", `${merged.length} line(s) hold two rows run together (a paste with no new line before it), so the second spot of each was not read: `
+    + merged.slice(0, 2).map(s => `<code>${esc(s.slice(0, 120))}</code>`).join(", ") + ". Put each row on its own line and press <b>Convert</b> again.");
+  if (!spots.length) { addMsg("firmsMsgs", "bad", "No latitude and longitude were found in what was pasted. Copy the rows of the FIRMS table again, its title row too if possible."); return; }
+  if (skipped.length) addMsg("firmsMsgs", "warn", `${skipped.length} line(s) held no spot and were left out: ` + skipped.slice(0, 3).map(s => `<code>${esc(s.slice(0, 80))}</code>`).join(", ") + (skipped.length > 3 ? " ..." : ""));
+  const mode = $("firmsGroup").value;
+  let groups = [spots];
+  if (mode === "spot") groups = spots.map(s => [s]);
+  else if (mode === "day") {
+    const by = new Map();
+    spots.forEach(s => { const k = s.utc !== null ? beirutParts(s.utc).day : (s.day || "?"); if (!by.has(k)) by.set(k, []); by.get(k).push(s); });
+    groups = [...by.keys()].sort().map(k => by.get(k));
+  }
+  addMsg("firmsMsgs", "ok", `${spots.length} heat spot(s) read, ${groups.length} row(s) for the sheet.`);
+  groups.forEach(g => renderResult(firmsResult(g, tz), "firmsOut"));
+}
+
+/* ---------- EFFIS: the buttons ---------- */
+let FOUND = [], SEARCHED = null;
+async function effisFind() {
+  $("effisFindMsgs").innerHTML = ""; $("effisList").innerHTML = "";
+  const v = village();
+  if (v.lat === null) { addMsg("effisFindMsgs", "bad", "Choose the village, or give the other village's centre."); return; }
+  let from = $("effisFrom").value || STUDY.from, to = $("effisTo").value || STUDY.to;
+  if (to < from) [from, to] = [to, from];
+  const btn = $("effisFind"); btn.disabled = true; btn.textContent = "Asking EFFIS...";
+  try {
+    const fc = await getJson(effisSearchUrl(v, from, to));
+    FOUND = (fc.features || []).filter(f => f && f.geometry); SEARCHED = { from, to };
+    showFound(v);
+  } catch (e) {
+    addMsg("effisFindMsgs", "bad", esc(e.message) + " The EFFIS map itself can still be checked by eye.");
+  } finally { btn.disabled = false; btn.textContent = "Find on EFFIS"; }
+}
+function showFound(v) {
+  const box = $("effisList");
+  if (!FOUND.length) {
+    addMsg("effisFindMsgs", "ok", `EFFIS has no burnt area within about 3 km of ${esc(v.en)} dated ${SEARCHED.from} to ${SEARCHED.to}.`);
+    renderNil("EFFIS: nothing found", `${RLM}EFFIS من ${LRM}${SEARCHED.from} إلى ${dateAr(SEARCHED.to)}: فُحص، ولا شكل لمساحة محروقة.`, "effisList");
+    return;
+  }
+  const c = [v.lon, v.lat];
+  const rows = FOUND.map((f, i) => {
+    const p = f.properties || {}, g = cleanGeom(f.geometry, 6, {});
+    const d = nearestKm(g, c);
+    return `<tr><td><input type="checkbox" data-i="${i}" id="pick${i}"></td><td class="n"><label for="pick${i}">${i + 1}</label></td><td>${esc(p.id ?? "")}</td>`
+      + `<td>${esc(effisDay(p))}</td><td class="n">${esc(haText(p.AREA_HA))}</td><td>${esc(p.PROVINCE && p.PROVINCE !== "N.A." ? p.PROVINCE : "")}</td><td class="n">${d === null ? "" : d.toFixed(1)}</td></tr>`;
+  }).join("");
+  box.innerHTML = `<div class="msg ok">${FOUND.length} burnt area(s) found, ${esc(SEARCHED.from)} to ${esc(SEARCHED.to)}. Tick the one(s) seen on the EFFIS map, or click them on the drawing.</div>`
+    + `<div style="overflow-x:auto"><table><thead><tr><th></th><th class="n">#</th><th>EFFIS number</th><th>EFFIS date</th><th class="n">Hectares</th><th>Place, as EFFIS names it</th><th class="n">km from the centre</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="preview" id="foundMap" style="margin-top:10px"></div>`
+    + `<div class="grid"><label class="inline"><input type="checkbox" id="effisMerge"> The ticked areas are one fire (one row)</label></div>`
+    + `<div class="buttons"><button class="main" id="effisUse">Convert the ticked areas</button></div>`;
+  const redraw = () => {
+    const items = FOUND.map((f, i) => ({ geom: cleanGeom(f.geometry, 6, {}), picked: $("pick" + i).checked, onclick: true }));
+    $("foundMap").innerHTML = svgOf(items, c, { labels: true, centreName: v.en });
+    $("foundMap").querySelectorAll("path[data-i]").forEach(p => p.addEventListener("click", () => { const cb = $("pick" + p.dataset.i); cb.checked = !cb.checked; redraw(); }));
+  };
+  box.querySelectorAll("input[data-i]").forEach(cb => cb.addEventListener("change", redraw));
+  redraw();
+  $("effisUse").addEventListener("click", () => {
+    $("effisMsgs").innerHTML = ""; clearBox("effisOut");
+    const picked = FOUND.filter((f, i) => $("pick" + i).checked);
+    if (!picked.length) { addMsg("effisMsgs", "bad", "Tick at least one burnt area in the list."); return; }
+    showEffis($("effisMerge").checked ? [picked] : picked.map(f => [f]), SEARCHED, false);
+  });
+}
+/* Only outlines are burnt areas: a point or a line pasted here is refused, not turned into an empty shape. */
+function showEffis(groups, searched, gml) {
+  let dropped = 0;
+  groups = groups.map(g => { const k = g.filter(f => f.geometry && /Polygon$/.test(f.geometry.type)); dropped += g.length - k.length; return k; }).filter(g => g.length);
+  if (dropped) addMsg("effisMsgs", groups.length ? "warn" : "bad", `${dropped} shape(s) were not outlines (a point or a line), so they were left out: an EFFIS burnt area is an outline.`);
+  groups.forEach(g => renderResult(effisResult(g, searched, gml), "effisOut"));
+  if ($("effisOut").lastElementChild) $("effisOut").lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+async function effisConvert() {
+  $("effisMsgs").innerHTML = ""; clearBox("effisOut");
+  const text = $("effisText").value.trim();
+  if (!text) { addMsg("effisMsgs", "bad", "Paste a burnt area's number, or the text an EFFIS link shows."); return; }
+  let feats;
+  try {
+    const ids = effisIds(text);
+    if (ids) {
+      const btn = $("effisConvert"); btn.disabled = true; btn.textContent = "Asking EFFIS...";
+      try { feats = ((await getJson(effisIdUrl(ids))).features || []).filter(f => f && f.geometry); }
+      finally { btn.disabled = false; btn.textContent = "Convert"; }
+      const got = new Set(feats.map(f => String((f.properties || {}).id)));
+      const missing = ids.filter(i => !got.has(i));
+      if (missing.length) addMsg("effisMsgs", "warn", `EFFIS has no burnt area numbered ${missing.join(", ")}.`);
+      if (!feats.length) return;
+    } else feats = featuresFromText(text);
+  } catch (e) {
+    const ids = effisIds(text);
+    addMsg("effisMsgs", "bad", esc(e.message) + (ids ? ` The burnt area can also be opened here, then all its text copied (Ctrl+A, Ctrl+C) and pasted in the box: `
+      + ids.slice(0, 5).map(i => `<a target="_blank" rel="noopener" href="${esc(effisIdUrl([i]))}">EFFIS burnt area ${esc(i)}</a>`).join(", ") + "." : ""));
+    return;
+  }
+  if (!feats.length) { addMsg("effisMsgs", "bad", "No burnt area was found in what was pasted."); return; }
+  if (feats.length > 1) addMsg("effisMsgs", "ok", `${feats.length} burnt areas: one row each. To keep several as one fire, tick them in the list found above and tick <b>one fire</b>.`);
+  showEffis(feats.map(f => [f]), null, text.includes("<") && !text.trim().startsWith("{"));
+}
+
+/* ---------- wiring ---------- */
+VILLAGES.forEach((v, i) => { const o = document.createElement("option"); o.value = i; o.textContent = v.other ? v.en : `${v.en} (${v.ar})`; $("village").appendChild(o); });
+const updateLinks = () => { updateFirmsLink(); updateEffisLink(); };
+$("village").addEventListener("change", () => { $("otherWrap").classList.toggle("hidden", !VILLAGES[+$("village").value].other); updateLinks(); });
+["otherCentre", "firmsFrom", "firmsTo", "effisFrom", "effisTo"].forEach(id => $(id).addEventListener("input", updateLinks));
+$("firmsConvert").addEventListener("click", firmsConvert);
+$("firmsNil").addEventListener("click", firmsNil);
+$("firmsClear").addEventListener("click", () => { $("firmsText").value = ""; $("firmsMsgs").innerHTML = ""; clearBox("firmsOut"); });
+/* Text copied from the FIRMS table ends with no new line, so a second paste would run on from the last row: each
+   paste at the end of the box starts on a new line and ends with one. */
+$("firmsText").addEventListener("paste", e => {
+  const ta = e.target, text = e.clipboardData && e.clipboardData.getData("text/plain");
+  if (!text || ta.selectionStart !== ta.value.length || ta.selectionEnd !== ta.value.length) return;
+  e.preventDefault();
+  const lead = ta.value && !/\n\s*$/.test(ta.value) ? "\n" : "";
+  ta.setRangeText(lead + text.replace(/\r\n?/g, "\n") + (/\n$/.test(text) ? "" : "\n"), ta.value.length, ta.value.length, "end");
+});
+$("effisFind").addEventListener("click", effisFind);
+$("effisConvert").addEventListener("click", effisConvert);
+$("effisClear").addEventListener("click", () => { $("effisText").value = ""; $("effisMsgs").innerHTML = ""; clearBox("effisOut"); });
+$("saveAll").addEventListener("click", () => saveGeojson(shownResults().map(r => r.feature), "GeoJSON Convertor results"));
+updateLinks();
+</script>
+</body>
+</html>
